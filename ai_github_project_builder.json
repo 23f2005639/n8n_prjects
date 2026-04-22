@@ -1,0 +1,624 @@
+{
+  "name": "AI GitHub Project Builder",
+  "nodes": [
+    {
+      "parameters": {
+        "authentication": "accessToken",
+        "owner": {
+          "mode": "name",
+          "value": "={{ $json[\"repository\"][\"owner\"][\"login\"] }}"
+        },
+        "repository": {
+          "mode": "name",
+          "value": "={{ $json[\"repository\"][\"name\"] }}"
+        },
+        "events": ["repository"],
+        "options": {}
+      },
+      "id": "github-trigger",
+      "name": "GitHub Trigger",
+      "type": "n8n-nodes-base.githubTrigger",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "credentials": {
+        "githubApi": {
+          "id": "YOUR_GITHUB_CREDENTIAL_ID",
+          "name": "GitHub Personal Access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "check-action",
+              "leftValue": "={{ $json[\"action\"] }}",
+              "rightValue": "created",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-repo-created",
+      "name": "Is Repo Created?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "repo-name",
+              "name": "repoName",
+              "value": "={{ $json[\"repository\"][\"name\"] }}",
+              "type": "string"
+            },
+            {
+              "id": "repo-description",
+              "name": "repoDescription",
+              "value": "={{ $json[\"repository\"][\"description\"] || \"No description provided\" }}",
+              "type": "string"
+            },
+            {
+              "id": "repo-owner",
+              "name": "repoOwner",
+              "value": "={{ $json[\"repository\"][\"owner\"][\"login\"] }}",
+              "type": "string"
+            },
+            {
+              "id": "repo-url",
+              "name": "repoUrl",
+              "value": "={{ $json[\"repository\"][\"html_url\"] }}",
+              "type": "string"
+            },
+            {
+              "id": "repo-private",
+              "name": "isPrivate",
+              "value": "={{ $json[\"repository\"][\"private\"] }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "extract-repo-data",
+      "name": "Extract Repo Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [680, 220]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "complete",
+        "chatModel": "gpt-4o-mini",
+        "prompt": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a senior software architect. Respond ONLY with valid JSON - no markdown, no code blocks, no extra text."
+            },
+            {
+              "role": "user",
+              "content": "=Given this repository name and description, generate a structured project analysis.\n\nRepo Name: {{ $json[\"repoName\"] }}\nDescription: {{ $json[\"repoDescription\"] }}\n\nReturn a JSON object with these exact keys:\n{\n  \"project_purpose\": \"one sentence describing what this project does\",\n  \"tech_stack\": [\"technology1\", \"technology2\", \"technology3\"],\n  \"key_features\": [\n    \"Feature 1 description\",\n    \"Feature 2 description\",\n    \"Feature 3 description\",\n    \"Feature 4 description\",\n    \"Feature 5 description\"\n  ],\n  \"target_users\": \"description of who will use this\"\n}"
+            }
+          ]
+        },
+        "simplifyOutput": true,
+        "options": {}
+      },
+      "id": "ai-project-analyzer",
+      "name": "AI Project Analyzer",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.1,
+      "position": [900, 220],
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "parse-analysis",
+              "name": "projectAnalysis",
+              "value": "={{ JSON.parse($json[\"message\"][\"content\"]) }}",
+              "type": "object"
+            },
+            {
+              "id": "keep-repo-name",
+              "name": "repoName",
+              "value": "={{ $('Extract Repo Data').item.json[\"repoName\"] }}",
+              "type": "string"
+            },
+            {
+              "id": "keep-repo-desc",
+              "name": "repoDescription",
+              "value": "={{ $('Extract Repo Data').item.json[\"repoDescription\"] }}",
+              "type": "string"
+            },
+            {
+              "id": "keep-repo-owner",
+              "name": "repoOwner",
+              "value": "={{ $('Extract Repo Data').item.json[\"repoOwner\"] }}",
+              "type": "string"
+            },
+            {
+              "id": "keep-repo-url",
+              "name": "repoUrl",
+              "value": "={{ $('Extract Repo Data').item.json[\"repoUrl\"] }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "parse-analysis-output",
+      "name": "Parse Analysis",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1120, 220]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "complete",
+        "chatModel": "gpt-4o-mini",
+        "prompt": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a technical writer. Generate clean, professional README.md content using Markdown. Return ONLY the raw markdown content, no code blocks wrapping it."
+            },
+            {
+              "role": "user",
+              "content": "=Generate a professional README.md for the following project:\n\nProject Name: {{ $json[\"repoName\"] }}\nDescription: {{ $json[\"repoDescription\"] }}\nPurpose: {{ $json[\"projectAnalysis\"][\"project_purpose\"] }}\nTech Stack: {{ $json[\"projectAnalysis\"][\"tech_stack\"].join(\", \") }}\nKey Features:\n{{ $json[\"projectAnalysis\"][\"key_features\"].map((f, i) => `${i+1}. ${f}`).join(\"\\n\") }}\nTarget Users: {{ $json[\"projectAnalysis\"][\"target_users\"] }}\nRepo URL: {{ $json[\"repoUrl\"] }}\n\nInclude these sections with proper Markdown formatting:\n# Project Title\n## Description\n## ✨ Features\n## 🛠 Tech Stack\n## 🚀 Installation\n## 📖 Usage\n## 🤝 Contributing\n## 📋 Future Improvements\n## 📄 License\n\nMake it professional, well-structured, and visually appealing with emojis."
+            }
+          ]
+        },
+        "simplifyOutput": true,
+        "options": {}
+      },
+      "id": "readme-generator",
+      "name": "README Generator",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.1,
+      "position": [1340, 220],
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "set-readme-content",
+              "name": "readmeContent",
+              "value": "={{ $json[\"message\"][\"content\"] }}",
+              "type": "string"
+            },
+            {
+              "id": "keep-repo-name2",
+              "name": "repoName",
+              "value": "={{ $('Parse Analysis').item.json[\"repoName\"] }}",
+              "type": "string"
+            },
+            {
+              "id": "keep-repo-owner2",
+              "name": "repoOwner",
+              "value": "={{ $('Parse Analysis').item.json[\"repoOwner\"] }}",
+              "type": "string"
+            },
+            {
+              "id": "keep-analysis2",
+              "name": "projectAnalysis",
+              "value": "={{ $('Parse Analysis').item.json[\"projectAnalysis\"] }}",
+              "type": "object"
+            },
+            {
+              "id": "keep-url2",
+              "name": "repoUrl",
+              "value": "={{ $('Parse Analysis').item.json[\"repoUrl\"] }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "prepare-readme",
+      "name": "Prepare README",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1560, 220]
+    },
+    {
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "file",
+        "operation": "create",
+        "owner": {
+          "mode": "name",
+          "value": "={{ $json[\"repoOwner\"] }}"
+        },
+        "repository": {
+          "mode": "name",
+          "value": "={{ $json[\"repoName\"] }}"
+        },
+        "filePath": "README.md",
+        "binaryData": false,
+        "fileContent": "={{ $json[\"readmeContent\"] }}",
+        "commitMessage": "=🤖 Auto-generated README by AI GitHub Project Builder"
+      },
+      "id": "create-readme",
+      "name": "Create README",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1,
+      "position": [1780, 220],
+      "credentials": {
+        "githubApi": {
+          "id": "YOUR_GITHUB_CREDENTIAL_ID",
+          "name": "GitHub Personal Access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "complete",
+        "chatModel": "gpt-4o-mini",
+        "prompt": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a senior project manager and software architect. Respond ONLY with valid JSON - no markdown, no code blocks, no extra text."
+            },
+            {
+              "role": "user",
+              "content": "=Break this project into 8-10 actionable GitHub issues for a development team.\n\nProject Name: {{ $('Prepare README').item.json[\"repoName\"] }}\nProject Purpose: {{ $('Prepare README').item.json[\"projectAnalysis\"][\"project_purpose\"] }}\nTech Stack: {{ $('Prepare README').item.json[\"projectAnalysis\"][\"tech_stack\"].join(\", \") }}\nKey Features: {{ $('Prepare README').item.json[\"projectAnalysis\"][\"key_features\"].join(\", \") }}\n\nReturn a JSON array of issue objects:\n[\n  {\n    \"title\": \"[Issue title - concise and action-oriented]\",\n    \"body\": \"## Description\\n[Detailed description]\\n\\n## Acceptance Criteria\\n- [ ] Criterion 1\\n- [ ] Criterion 2\\n\\n## Priority\\n**Priority:** High/Medium/Low\",\n    \"labels\": [\"label1\"],\n    \"priority\": \"High\"\n  }\n]\n\nCover: project setup, core features, testing, documentation, and CI/CD."
+            }
+          ]
+        },
+        "simplifyOutput": true,
+        "options": {}
+      },
+      "id": "issue-generator",
+      "name": "Issue Generator",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.1,
+      "position": [2000, 220],
+      "credentials": {
+        "openAiApi": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse the issues JSON from OpenAI response\nconst rawContent = $input.first().json[\"message\"][\"content\"];\n\n// Clean up potential JSON formatting issues\nlet cleanedContent = rawContent.trim();\n// Remove potential markdown code block wrappers\nif (cleanedContent.startsWith('```json')) {\n  cleanedContent = cleanedContent.replace(/^```json\\n?/, '').replace(/\\n?```$/, '');\n} else if (cleanedContent.startsWith('```')) {\n  cleanedContent = cleanedContent.replace(/^```\\n?/, '').replace(/\\n?```$/, '');\n}\n\nconst issues = JSON.parse(cleanedContent);\n\n// Return each issue as a separate item, preserving repo context\nreturn issues.map(issue => ({\n  json: {\n    issueTitle: issue.title,\n    issueBody: issue.body,\n    issueLabels: issue.labels || [],\n    issuePriority: issue.priority || 'Medium',\n    repoOwner: $('Prepare README').item.json.repoOwner,\n    repoName: $('Prepare README').item.json.repoName,\n    projectAnalysis: $('Prepare README').item.json.projectAnalysis,\n    repoUrl: $('Prepare README').item.json.repoUrl\n  }\n}));"
+      },
+      "id": "parse-issues",
+      "name": "Parse Issues",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2220, 220]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "loop-issues",
+      "name": "Loop Issues",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [2440, 220]
+    },
+    {
+      "parameters": {
+        "authentication": "accessToken",
+        "resource": "issue",
+        "operation": "create",
+        "owner": {
+          "mode": "name",
+          "value": "={{ $json[\"repoOwner\"] }}"
+        },
+        "repository": {
+          "mode": "name",
+          "value": "={{ $json[\"repoName\"] }}"
+        },
+        "title": "={{ $json[\"issueTitle\"] }}",
+        "body": "={{ $json[\"issueBody\"] }}",
+        "labels": "={{ $json[\"issueLabels\"].join(\",\") }}"
+      },
+      "id": "create-github-issue",
+      "name": "Create GitHub Issue",
+      "type": "n8n-nodes-base.github",
+      "typeVersion": 1,
+      "position": [2660, 220],
+      "credentials": {
+        "githubApi": {
+          "id": "YOUR_GITHUB_CREDENTIAL_ID",
+          "name": "GitHub Personal Access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Aggregate all created issues to build the final summary\nconst allItems = $input.all();\n\n// Get repo context from the first item\nconst firstItem = allItems[0]?.json || {};\n\n// Build summary data\nconst summary = {\n  repoName: $('Prepare README').item.json.repoName,\n  repoOwner: $('Prepare README').item.json.repoOwner,\n  repoUrl: $('Prepare README').item.json.repoUrl,\n  projectPurpose: $('Prepare README').item.json.projectAnalysis.project_purpose,\n  techStack: $('Prepare README').item.json.projectAnalysis.tech_stack,\n  keyFeatures: $('Prepare README').item.json.projectAnalysis.key_features,\n  targetUsers: $('Prepare README').item.json.projectAnalysis.target_users,\n  issueCount: allItems.length,\n  createdIssues: allItems.map(item => ({\n    number: item.json.number,\n    title: item.json.title,\n    url: item.json.html_url\n  }))\n};\n\nreturn [{ json: summary }];"
+      },
+      "id": "build-summary",
+      "name": "Build Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2880, 220]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "=🚀 *AI GitHub Project Builder - Project Initialized!*\n\n📦 *Repository:* [{{ $json[\"repoName\"] }}]({{ $json[\"repoUrl\"] }})\n👤 *Owner:* {{ $json[\"repoOwner\"] }}\n\n🎯 *Project Purpose:*\n{{ $json[\"projectPurpose\"] }}\n\n🛠 *Tech Stack:*\n{{ $json[\"techStack\"].map(t => `• ${t}`).join(\"\\n\") }}\n\n✨ *Key Features:*\n{{ $json[\"keyFeatures\"].map((f, i) => `${i+1}. ${f}`).join(\"\\n\") }}\n\n👥 *Target Users:* {{ $json[\"targetUsers\"] }}\n\n📋 *GitHub Issues Created:* {{ $json[\"issueCount\"] }}\n{{ $json[\"createdIssues\"].map(i => `• [#${i.number}](${i.url}) ${i.title}`).join(\"\\n\") }}\n\n✅ README.md generated and committed!\n⚡ Project is ready to build!",
+        "additionalFields": {
+          "parse_mode": "Markdown",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "telegram-notification",
+      "name": "Telegram Notification",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [3100, 220],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "error-msg",
+              "name": "message",
+              "value": "Workflow stopped: GitHub event action was not 'created'. Only newly created repositories are processed.",
+              "type": "string"
+            },
+            {
+              "id": "error-action",
+              "name": "action",
+              "value": "={{ $('GitHub Trigger').item.json[\"action\"] }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "not-created-stop",
+      "name": "Not a Create Event",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [680, 460]
+    },
+    {
+      "parameters": {
+        "content": "## 🤖 AI GitHub Project Builder\n\nThis workflow automatically enhances newly created GitHub repositories.\n\n**Flow:**\n1. GitHub Trigger → Detects 'repository' events\n2. IF check → Only processes 'created' action\n3. Extract Repo Data → Gets name, description, owner\n4. AI Project Analyzer → Generates purpose, tech stack, features\n5. README Generator → Creates professional README.md\n6. Create README → Commits to GitHub\n7. Issue Generator → Creates 8-10 actionable issues\n8. Loop + Create Issues → Adds each issue to repo\n9. Telegram → Sends summary notification\n\n**Credentials Required:**\n- GitHub API (Personal Access Token with repo scope)\n- OpenAI API Key\n- Telegram Bot Token",
+        "height": 340,
+        "width": 420,
+        "color": 5
+      },
+      "id": "sticky-note",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [240, -80]
+    }
+  ],
+  "connections": {
+    "GitHub Trigger": {
+      "main": [
+        [
+          {
+            "node": "Is Repo Created?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Repo Created?": {
+      "main": [
+        [
+          {
+            "node": "Extract Repo Data",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Not a Create Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Repo Data": {
+      "main": [
+        [
+          {
+            "node": "AI Project Analyzer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Project Analyzer": {
+      "main": [
+        [
+          {
+            "node": "Parse Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Analysis": {
+      "main": [
+        [
+          {
+            "node": "README Generator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "README Generator": {
+      "main": [
+        [
+          {
+            "node": "Prepare README",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare README": {
+      "main": [
+        [
+          {
+            "node": "Create README",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create README": {
+      "main": [
+        [
+          {
+            "node": "Issue Generator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Issue Generator": {
+      "main": [
+        [
+          {
+            "node": "Parse Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Issues": {
+      "main": [
+        [
+          {
+            "node": "Loop Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Issues": {
+      "main": [
+        [
+          {
+            "node": "Create GitHub Issue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create GitHub Issue": {
+      "main": [
+        [
+          {
+            "node": "Loop Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Summary": {
+      "main": [
+        [
+          {
+            "node": "Telegram Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "createdAt": "2026-04-22T08:30:00.000Z",
+      "updatedAt": "2026-04-22T08:30:00.000Z",
+      "id": "ai-github-builder",
+      "name": "AI Automation"
+    },
+    {
+      "createdAt": "2026-04-22T08:30:00.000Z",
+      "updatedAt": "2026-04-22T08:30:00.000Z",
+      "id": "github-tag",
+      "name": "GitHub"
+    }
+  ],
+  "triggerCount": 0,
+  "updatedAt": "2026-04-22T08:30:00.000Z",
+  "versionId": "1"
+}

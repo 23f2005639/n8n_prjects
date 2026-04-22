@@ -1,0 +1,519 @@
+{
+  "name": "Internet Watchdog AI Agent",
+  "nodes": [
+    {
+      "id": "sticky-overview",
+      "name": "🧠 Internet Watchdog AI Agent",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-200, -400],
+      "parameters": {
+        "content": "## 🧠 Internet Watchdog AI Agent\n\n**Pipeline:**\n1. ⏰ Schedule Trigger (every 10 min)\n2. 📡 Fetch RSS TechCrunch + Hacker News + Reddit\n3. 🔧 Normalize each source to unified format\n4. 🔀 Merge all into one stream\n5. 🧹 Deduplicate via static data (persisted URLs)\n6. 🤖 AI Relevance Filter (gpt-4o-mini)\n7. ⚡ Skip if importance < 6\n8. ✍️ AI Summarizer (3 bullets + TL;DR)\n9. 📱 Telegram Alert + 📓 Notion Storage\n\n**Credentials needed:**\n- OpenAI API\n- Telegram Bot Token + Chat ID\n- Notion Integration + Database ID",
+        "height": 380,
+        "width": 440,
+        "color": 5
+      }
+    },
+    {
+      "id": "sticky-credentials",
+      "name": "🔑 Setup Required",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2800, 100],
+      "parameters": {
+        "content": "## 🔑 Required Setup\n\n1. **OpenAI**: Add API key in Credentials\n2. **Telegram**: Create bot via @BotFather\n   - Set your Chat ID in the Telegram Alert node\n3. **Notion**: Create integration at notion.so/integrations\n   - Share your DB with the integration\n   - Copy DB ID into Notion Storage node\n\n**Notion DB Columns needed:**\n- Name / Title (title)\n- Category (select)\n- Source (select)\n- Importance (number)\n- URL (url)\n- Timestamp (date)\n- Summary (rich_text)",
+        "height": 320,
+        "width": 420,
+        "color": 4
+      }
+    },
+    {
+      "id": "sticky-discard",
+      "name": "🗑️ Low Score Items Discarded",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2240, 120],
+      "parameters": {
+        "content": "## 🗑️ Discarded (importance < 6)\nItems filtered out here.\nExtend the FALSE branch to:\n- Log to Google Sheets\n- Send a daily digest email\n- Store in a separate Notion DB",
+        "height": 160,
+        "width": 340,
+        "color": 3
+      }
+    },
+    {
+      "id": "schedule-trigger",
+      "name": "⏰ Every 10 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [0, 0],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "rss-techcrunch",
+      "name": "📡 RSS TechCrunch",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [280, -120],
+      "parameters": {
+        "url": "https://techcrunch.com/feed/"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "rss-hackernews",
+      "name": "📡 RSS Hacker News",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [280, 60],
+      "parameters": {
+        "url": "https://news.ycombinator.com/rss"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "http-reddit",
+      "name": "🌐 Reddit r/artificial",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [280, 240],
+      "parameters": {
+        "method": "GET",
+        "url": "https://www.reddit.com/r/artificial/new.json",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "limit", "value": "25" }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "User-Agent", "value": "n8n-watchdog-bot/1.0" }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "normalize-rss-tc",
+      "name": "🔧 Normalize TechCrunch",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [560, -120],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            { "id": "tc-1", "name": "title", "value": "={{ $json.title }}", "type": "string" },
+            { "id": "tc-2", "name": "content", "value": "={{ $json.content || $json.summary || $json.description || '' }}", "type": "string" },
+            { "id": "tc-3", "name": "source", "value": "TechCrunch", "type": "string" },
+            { "id": "tc-4", "name": "url", "value": "={{ $json.link || $json.url || '' }}", "type": "string" },
+            { "id": "tc-5", "name": "timestamp", "value": "={{ $json.pubDate || $now }}", "type": "string" }
+          ]
+        },
+        "includeOtherFields": false
+      }
+    },
+    {
+      "id": "normalize-rss-hn",
+      "name": "🔧 Normalize Hacker News",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [560, 60],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            { "id": "hn-1", "name": "title", "value": "={{ $json.title }}", "type": "string" },
+            { "id": "hn-2", "name": "content", "value": "={{ $json.content || $json.summary || $json.description || '' }}", "type": "string" },
+            { "id": "hn-3", "name": "source", "value": "Hacker News", "type": "string" },
+            { "id": "hn-4", "name": "url", "value": "={{ $json.link || $json.url || '' }}", "type": "string" },
+            { "id": "hn-5", "name": "timestamp", "value": "={{ $json.pubDate || $now }}", "type": "string" }
+          ]
+        },
+        "includeOtherFields": false
+      }
+    },
+    {
+      "id": "normalize-reddit",
+      "name": "🔧 Normalize Reddit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [560, 240],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Parse Reddit JSON API response into unified format\nconst body = $input.first().json;\nconst children = body?.data?.children || [];\n\nif (children.length === 0) {\n  return [{ json: { title: '', content: '', source: 'Reddit r/artificial', url: '', timestamp: new Date().toISOString(), _empty: true } }];\n}\n\nreturn children.map(child => {\n  const post = child.data || {};\n  return {\n    json: {\n      title: post.title || '',\n      content: post.selftext || post.title || '',\n      source: 'Reddit r/artificial',\n      url: post.url || `https://reddit.com${post.permalink || ''}`,\n      timestamp: post.created_utc\n        ? new Date(post.created_utc * 1000).toISOString()\n        : new Date().toISOString()\n    }\n  };\n});"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "merge-all",
+      "name": "🔀 Merge All Sources",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [840, 60],
+      "parameters": {
+        "mode": "append"
+      }
+    },
+    {
+      "id": "deduplicate",
+      "name": "🧹 Deduplicate URLs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 60],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Persist seen URLs in workflow static data across executions\nconst staticData = $getWorkflowStaticData('global');\nif (!staticData.seenUrls) {\n  staticData.seenUrls = [];\n}\n\n// Cap at 2000 entries to prevent unbounded growth\nif (staticData.seenUrls.length > 2000) {\n  staticData.seenUrls = staticData.seenUrls.slice(-2000);\n}\n\nconst seenSet = new Set(staticData.seenUrls);\nconst newItems = [];\n\nfor (const item of $input.all()) {\n  // Skip sentinel empty items from Reddit\n  if (item.json._empty) continue;\n  const url = item.json.url || '';\n  if (url && !seenSet.has(url)) {\n    seenSet.add(url);\n    newItems.push(item);\n  }\n}\n\n// Persist updated seen URLs\nstaticData.seenUrls = Array.from(seenSet);\n\nif (newItems.length === 0) {\n  return [{ json: { _noNewItems: true, message: 'All items already processed in previous runs' } }];\n}\n\nreturn newItems;"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "check-new-items",
+      "name": "❓ Has New Items?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [1400, 60],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json._noNewItems }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "notEquals" }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "ai-relevance-filter",
+      "name": "🤖 AI Relevance Filter",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.1,
+      "position": [1680, -60],
+      "parameters": {
+        "resource": "chat",
+        "operation": "complete",
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4o-mini"
+        },
+        "prompt": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a trend analyst.\n\nAnalyze the following content and determine:\n1. Is this HIGH VALUE or NOISE?\n2. Category (AI, Cybersecurity, Startup, General Tech)\n3. Importance score (1-10)\n4. One-line reason\n\nReturn ONLY valid JSON in this exact format (no markdown, no extra text):\n{\"value\": \"HIGH VALUE\", \"category\": \"AI\", \"importance\": 8, \"reason\": \"Breakthrough in LLM efficiency\"}"
+            },
+            {
+              "role": "user",
+              "content": "=Title: {{ $json.title }}\nBody: {{ $json.content }}"
+            }
+          ]
+        },
+        "options": {
+          "maxTokens": 200,
+          "temperature": 0.3
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "openai-creds",
+          "name": "OpenAI API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "parse-ai-response",
+      "name": "📊 Parse AI Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1960, -60],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "// The OpenAI node REPLACES item data with its response.\n// We must recover the original article from the node before the AI call.\nconst originalItem = $('\u2753 Has New Items?').item.json;\n\n// Parse the AI response text\nconst aiText = $json?.message?.content || $json?.choices?.[0]?.message?.content || '{}';\nlet analysis = {};\ntry {\n  // Strip markdown code fences if present\n  const match = aiText.match(/\\{[\\s\\S]*\\}/);\n  analysis = match ? JSON.parse(match[0]) : {};\n} catch (e) {\n  analysis = { value: 'NOISE', category: 'General Tech', importance: 0, reason: 'Could not parse AI response' };\n}\n\nreturn {\n  json: {\n    ...originalItem,\n    ai_value: analysis.value || 'NOISE',\n    ai_category: analysis.category || 'General Tech',\n    ai_importance: parseInt(analysis.importance) || 0,\n    ai_reason: analysis.reason || ''\n  }\n};"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "filter-importance",
+      "name": "⚡ Importance >= 6?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [2240, -60],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.ai_importance }}",
+              "rightValue": 6,
+              "operator": { "type": "number", "operation": "gte" }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "ai-summarizer",
+      "name": "✍️ AI Summarizer",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.1,
+      "position": [2520, -180],
+      "parameters": {
+        "resource": "chat",
+        "operation": "complete",
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4o-mini"
+        },
+        "prompt": {
+          "messages": [
+            {
+              "role": "system",
+              "content": "You are a concise technical writer. Summarize the content in exactly 3 bullet points and 1 TL;DR line.\n\nFormat your response exactly like this:\n• Bullet point one\n• Bullet point two\n• Bullet point three\n\nTL;DR: One sentence summary here."
+            },
+            {
+              "role": "user",
+              "content": "=Summarize the following:\n\nTitle: {{ $json.title }}\nContent: {{ $json.content }}"
+            }
+          ]
+        },
+        "options": {
+          "maxTokens": 350,
+          "temperature": 0.4
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "id": "openai-creds",
+          "name": "OpenAI API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "build-final-item",
+      "name": "🗂️ Build Final Item",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2800, -180],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "// The OpenAI summarizer REPLACES item data with its response.\n// Recover the AI-enriched article data from the node before the summarizer.\nconst enrichedItem = $('\u26a1 Importance >= 6?').item.json;\n\nconst summaryText = $json?.message?.content\n  || $json?.choices?.[0]?.message?.content\n  || 'Summary unavailable.';\n\nreturn {\n  json: {\n    ...enrichedItem,\n    summary: summaryText\n  }\n};"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "telegram-alert",
+      "name": "📱 Telegram Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [3080, -300],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "=🔔 *Internet Watchdog*\n\n📌 *{{ $json.title }}*\n\n🏷️ Category: `{{ $json.ai_category }}`\n⭐ Score: *{{ $json.ai_importance }}/10*\n💡 _{{ $json.ai_reason }}_\n\n📝 *Summary:*\n{{ $json.summary }}\n\n🔗 {{ $json.url }}\n📡 _Source: {{ $json.source }}_\n🕐 {{ $json.timestamp }}",
+        "additionalFields": {
+          "parse_mode": "Markdown",
+          "disable_web_page_preview": true
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram-creds",
+          "name": "Telegram Bot"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "notion-storage",
+      "name": "📓 Notion Storage",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2.2,
+      "position": [3080, -100],
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "create",
+        "databaseId": {
+          "__rl": true,
+          "value": "YOUR_NOTION_DATABASE_ID",
+          "mode": "id"
+        },
+        "title": "={{ $json.title }}",
+        "propertiesUi": {
+          "propertyValues": [
+            {
+              "key": "Category|select",
+              "selectValue": "={{ $json.ai_category }}"
+            },
+            {
+              "key": "Source|select",
+              "selectValue": "={{ $json.source }}"
+            },
+            {
+              "key": "Importance|number",
+              "numberValue": "={{ $json.ai_importance }}"
+            },
+            {
+              "key": "URL|url",
+              "urlValue": "={{ $json.url }}"
+            },
+            {
+              "key": "Timestamp|date",
+              "date": "={{ $json.timestamp }}"
+            },
+            {
+              "key": "Summary|rich_text",
+              "textContent": "={{ $json.summary }}"
+            }
+          ]
+        }
+      },
+      "credentials": {
+        "notionApi": {
+          "id": "notion-creds",
+          "name": "Notion API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "⏰ Every 10 Minutes": {
+      "main": [
+        [
+          { "node": "📡 RSS TechCrunch", "type": "main", "index": 0 },
+          { "node": "📡 RSS Hacker News", "type": "main", "index": 0 },
+          { "node": "🌐 Reddit r/artificial", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "📡 RSS TechCrunch": {
+      "main": [
+        [{ "node": "🔧 Normalize TechCrunch", "type": "main", "index": 0 }]
+      ]
+    },
+    "📡 RSS Hacker News": {
+      "main": [
+        [{ "node": "🔧 Normalize Hacker News", "type": "main", "index": 0 }]
+      ]
+    },
+    "🌐 Reddit r/artificial": {
+      "main": [
+        [{ "node": "🔧 Normalize Reddit", "type": "main", "index": 0 }]
+      ]
+    },
+    "🔧 Normalize TechCrunch": {
+      "main": [
+        [{ "node": "🔀 Merge All Sources", "type": "main", "index": 0 }]
+      ]
+    },
+    "🔧 Normalize Hacker News": {
+      "main": [
+        [{ "node": "🔀 Merge All Sources", "type": "main", "index": 0 }]
+      ]
+    },
+    "🔧 Normalize Reddit": {
+      "main": [
+        [{ "node": "🔀 Merge All Sources", "type": "main", "index": 1 }]
+      ]
+    },
+    "🔀 Merge All Sources": {
+      "main": [
+        [{ "node": "🧹 Deduplicate URLs", "type": "main", "index": 0 }]
+      ]
+    },
+    "🧹 Deduplicate URLs": {
+      "main": [
+        [{ "node": "❓ Has New Items?", "type": "main", "index": 0 }]
+      ]
+    },
+    "❓ Has New Items?": {
+      "main": [
+        [{ "node": "🤖 AI Relevance Filter", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "🤖 AI Relevance Filter": {
+      "main": [
+        [{ "node": "📊 Parse AI Analysis", "type": "main", "index": 0 }]
+      ]
+    },
+    "📊 Parse AI Analysis": {
+      "main": [
+        [{ "node": "⚡ Importance >= 6?", "type": "main", "index": 0 }]
+      ]
+    },
+    "⚡ Importance >= 6?": {
+      "main": [
+        [{ "node": "✍️ AI Summarizer", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "✍️ AI Summarizer": {
+      "main": [
+        [{ "node": "🗂️ Build Final Item", "type": "main", "index": 0 }]
+      ]
+    },
+    "🗂️ Build Final Item": {
+      "main": [
+        [
+          { "node": "📱 Telegram Alert", "type": "main", "index": 0 },
+          { "node": "📓 Notion Storage", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": ["watchdog", "ai", "monitoring", "rss", "automation"],
+  "triggerCount": 1
+}
